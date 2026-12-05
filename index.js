@@ -777,6 +777,7 @@ if (connection === 'close') {
     })
   }, 5000)
 }
+      })
 
   // INCOMING MESSAGE EVENTS
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
