@@ -756,23 +756,27 @@ sock.ev.on('contacts.update', contacts => {
         }
       }, 20000)
     }
+if (connection === 'close') {
+  const error = lastDisconnect?.error
+  const code = error?.output?.statusCode
 
-    if (connection === 'close') {
+  console.log('❌ WHATSAPP CONNECTION CLOSED')
+  console.log('Disconnect Code:', code)
+  console.log('Disconnect Error:', error?.message || error)
 
-      const code = lastDisconnect?.error?.output?.statusCode
+  if (code === DisconnectReason.loggedOut) {
+    console.log('❌ WhatsApp logged out. Please pair again.')
+    return
+  }
 
-      if (code !== DisconnectReason.loggedOut) {
-        console.log('Connection closed. Reconnecting...')
-        setTimeout(() => {
-          connect().catch(error => {
-            console.error('Reconnect error:', error)
-          })
-        }, 3000)
-      } else {
-        console.log('Logged out. Auth folder ko delete na karein.')
-      }
-    }
-  })
+  console.log('🔄 Reconnecting in 5 seconds...')
+
+  setTimeout(() => {
+    connect().catch(error => {
+      console.error('Reconnect failed:', error)
+    })
+  }, 5000)
+}
 
   // INCOMING MESSAGE EVENTS
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
