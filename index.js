@@ -9,6 +9,7 @@ import pino from 'pino'
 import QRCode from 'qrcode'
 import fs from 'node:fs'
 import path from 'node:path'
+import vvPlugin from './plugins/vv/vv.js'
 
 const PREFIX = process.env.PREFIX || '.'
 const AUTH_DIR = process.env.AUTH_DIR || './auth_info'
@@ -482,16 +483,9 @@ async function handleSticker(sock, message) {
 }
 
 
-// AUTO SAVE INCOMING VIEW ONCE TO MESSAGE YOURSELF
-const processedViewOnceIds = new Set()
-
+// AUTO SAVE INCOMING VIEW ONCE
 async function saveIncomingViewOnceToSelf(sock, message) {
-  if (!settings.autoViewOnce || message.key?.fromMe || !message.key?.id) return false
-  if (processedViewOnceIds.has(message.key.id)) return false
-  processedViewOnceIds.add(message.key.id)
-  if (processedViewOnceIds.size > 500) {
-    processedViewOnceIds.delete(processedViewOnceIds.values().next().value)
-  }
+  if (!settings.autoViewOnce || message.key?.fromMe) return false
 
   const found = findViewOnceMedia(message.message || {})
   if (!found) return false
@@ -500,31 +494,30 @@ async function saveIncomingViewOnceToSelf(sock, message) {
 
   try {
     console.log('🔐 VIEW ONCE DETECTED; downloading:', type)
+
     const mediaType = type.replace('Message', '').toLowerCase()
     const stream = await downloadContentFromMessage(media, mediaType)
+
     const chunks = []
     for await (const chunk of stream) chunks.push(chunk)
-    const buffer = Buffer.concat(chunks)
-    if (!buffer.length) throw new Error('Downloaded media is empty')
 
-    let senderJid = message.key?.participant || message.key?.remoteJid || ''
-    if (senderJid.includes('@lid') && sock.signalRepository?.lidMapping) {
-      try {
-        const pnJid = await sock.signalRepository.lidMapping.getPNForLID(senderJid)
-        if (pnJid) senderJid = pnJid
-      } catch (error) {
-        console.log('LID lookup failed:', error.message)
-      }
+    const buffer = Buffer.concat(chunks)
+
+    if (!buffer.length) {
+      throw new Error('Downloaded media is empty')
     }
 
-    const senderNumber = senderJid.split('@')[0].split(':')[0]
+    const senderJid =
+      message.key?.participant ||
+      message.key?.remoteJid ||
+      ''
+
     const senderName =
-      contactNames.get(senderJid) ||
-      contactNames.get(`${senderNumber}@s.whatsapp.net`) ||
       message.pushName ||
-      senderNumber ||
+      senderJid.split('@')[0] ||
       'Unknown contact'
-    const caption = `🔐 *View Once*\nIsne bheji: ${senderName}`
+
+    const caption = `🔐 View Once received from ${senderName}`
 
     if (type === 'imageMessage') {
       await sendToSelf(sock, { image: buffer, caption })
@@ -536,7 +529,6 @@ async function saveIncomingViewOnceToSelf(sock, message) {
         mimetype: media.mimetype || 'audio/ogg; codecs=opus',
         ptt: !!media.ptt
       })
-      await sendToSelf(sock, { text: caption })
     } else {
       return false
     }
@@ -875,16 +867,16 @@ if (connection === 'close') {
       // CACHE ORIGINAL MESSAGE
       cacheMessage(message)
 
-      // AUTO SAVE INCOMING VIEW ONCE MEDIA
-      console.log('🔎 AUTO VIEW ONCE CHECK:', {
-        enabled: settings.autoViewOnce,
-        fromMe: message.key?.fromMe,
-        chat: message.key?.remoteJid,
-        hasMessage: !!message.message
-      })
-
-      if (settings.autoViewOnce && !message.key?.fromMe) {
-        await saveIncomingViewOnceToSelf(sock, message)
+      // VIEW ONCE PLUGIN (Qadeer Baileys dependency is isolated under plugins/vv)
+      try {
+        await vvPlugin.onMedia(sock, message, {
+          settings,
+          saveSettings,
+          contactNames,
+          sendToSelf
+        })
+      } catch (error) {
+        console.error('❌ VV PLUGIN EVENT ERROR:', error?.message || error)
       }
 
       // AUTO PRESENCE
@@ -928,15 +920,22 @@ if (connection === 'close') {
       const cmd = (command || '').toLowerCase()
       const value = (args[0] || '').toLowerCase()
 
-      if (cmd === 'vv') {
-        await handleQuotedViewOnce(sock, message)
-
-      } else if (cmd === 'vvon' || cmd === 'vvoff') {
-        settings.autoViewOnce = cmd === 'vvon'
-        saveSettings()
-        await sock.sendMessage(chat, {
-          text: settings.autoViewOnce ? '✅ Auto View Once ON' : '❌ Auto View Once OFF'
-        }, { quoted: message })
+      if (vvPlugin.commands?.[cmd]) {
+        try {
+          await vvPlugin.commands[cmd](sock, message, args, {
+            chat,
+            settings,
+            saveSettings,
+            contactNames,
+            sendToSelf
+          })
+        } catch (error) {
+          console.error('❌ VV PLUGIN COMMAND ERROR:', error)
+          await sock.sendMessage(chat, {
+            text: `❌ VV plugin error: ${error?.message || error}`
+          }, { quoted: message })
+        }
+        continue
 
       } else if (cmd === 'sticker') {
         await handleSticker(sock, message)
