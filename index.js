@@ -663,7 +663,13 @@ async function connect() {
     printQRInTerminal: false,
     markOnlineOnConnect: false,
     syncFullHistory: false,
-    generateHighQualityLinkPreview: false
+    generateHighQualityLinkPreview: false,
+    // Allow Baileys to retrieve previously cached messages when WhatsApp
+    // requests a retry/re-upload after a temporary decryption or session issue.
+    getMessage: async key => {
+      const cached = getCachedMessage(key)
+      return cached?.message || undefined
+    }
   })
 
 
