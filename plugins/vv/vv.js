@@ -23,6 +23,21 @@ const processedVV = new Set()
 function getViewOnceMedia(node) {
   if (!node || typeof node !== 'object') return null
 
+  const unwrapped = unwrapMessage(node)
+
+  for (const type of [
+    'imageMessage',
+    'videoMessage',
+    'audioMessage'
+  ]) {
+    if (unwrapped[type]?.viewOnce === true) {
+      return {
+        type: type,
+        media: unwrapped[type]
+      }
+    }
+  }
+
   const wrappers = [
     'viewOnceMessage',
     'viewOnceMessageV2',
@@ -30,22 +45,23 @@ function getViewOnceMedia(node) {
   ]
 
   for (const wrapper of wrappers) {
-    if (node[wrapper]?.message) {
-      const inner = unwrapMessage(node[wrapper].message)
+    const innerMessage = node[wrapper]?.message
 
-      for (const type of ['imageMessage', 'videoMessage', 'audioMessage']) {
-        if (inner[type]) {
-          return { type, media: inner[type] }
+    if (!innerMessage) continue
+
+    const inner = unwrapMessage(innerMessage)
+
+    for (const type of [
+      'imageMessage',
+      'videoMessage',
+      'audioMessage'
+    ]) {
+      if (inner[type]) {
+        return {
+          type: type,
+          media: inner[type]
         }
       }
-    }
-  }
-
-  const msg = unwrapMessage(node)
-
-  for (const type of ['imageMessage', 'videoMessage', 'audioMessage']) {
-    if (msg[type]?.viewOnce === true) {
-      return { type, media: msg[type] }
     }
   }
 
@@ -55,90 +71,138 @@ function getViewOnceMedia(node) {
 async function downloadVV(sock, message, found) {
   const media = found.media
 
-  if (!media?.url && !media?.directPath) {
+  if (!media || (!media.url && !media.directPath)) {
     throw new Error(
-      'Media URL/directPath missing. Original View Once message data unavailable.'
+      'Media URL/directPath missing. Original media data unavailable.'
     )
+  }
+
+  const options = {}
+
+  if (typeof sock.updateMediaMessage === 'function') {
+    options.reuploadRequest = sock.updateMediaMessage.bind(sock)
   }
 
   const buffer = await downloadMediaMessage(
     message,
     'buffer',
     {},
-    {
-      reuploadRequest: sock.updateMediaMessage.bind(sock)
-    }
+    options
   )
 
-  if (!buffer?.length) {
-    throw new Error('Empty media buffer')
+  if (!buffer || !buffer.length) {
+    throw new Error('Downloaded media buffer is empty.')
   }
 
   return buffer
 }
 
+function getSenderName(msg, utils, sender) {
+  const senderNumber = sender
+    .split('@')[0]
+    .split(':')[0]
+
+  let senderName =
+    msg.pushName || senderNumber || 'Unknown contact'
+
+  if (utils.contactNames && typeof utils.contactNames.get === 'function') {
+    const savedName =
+      utils.contactNames.get(sender) ||
+      utils.contactNames.get(senderNumber + '@s.whatsapp.net')
+
+    if (savedName) {
+      senderName = savedName
+    }
+  }
+
+  return senderName
+}
+
+async function sendMediaToSelf(sock, utils, found, buffer, caption) {
+  if (found.type === 'imageMessage') {
+    await utils.sendToSelf(sock, {
+      image: buffer,
+      caption: caption
+    })
+    return
+  }
+
+  if (found.type === 'videoMessage') {
+    await utils.sendToSelf(sock, {
+      video: buffer,
+      caption: caption
+    })
+    return
+  }
+
+  if (found.type === 'audioMessage') {
+    await utils.sendToSelf(sock, {
+      audio: buffer,
+      ptt: !!found.media.ptt
+    })
+
+    await utils.sendToSelf(sock, {
+      text: caption
+    })
+  }
+}
+
 export default {
   onMedia: async (sock, msg, utils) => {
-    if (!utils.settings.autoViewOnce || msg.key?.fromMe) return
-    if (!msg.key?.id || processedVV.has(msg.key.id)) return
+    if (!utils.settings.autoViewOnce) return
+    if (msg.key?.fromMe) return
+    if (!msg.key?.id) return
+    if (processedVV.has(msg.key.id)) return
 
     const found = getViewOnceMedia(msg.message)
+
     if (!found) return
 
     processedVV.add(msg.key.id)
 
     if (processedVV.size > 100) {
-      processedVV.delete(processedVV.values().next().value)
+      const firstKey = processedVV.values().next().value
+      processedVV.delete(firstKey)
     }
 
     try {
       const buffer = await downloadVV(sock, msg, found)
 
-      let sender = msg.key?.participant || msg.key?.remoteJid || ''
+      let sender =
+        msg.key.participant ||
+        msg.key.remoteJid ||
+        ''
 
-      if (sender.includes('@lid') && sock.signalRepository?.lidMapping) {
+      if (
+        sender.includes('@lid') &&
+        sock.signalRepository?.lidMapping
+      ) {
         try {
           const pnJid =
             await sock.signalRepository.lidMapping.getPNForLID(sender)
 
           if (pnJid) sender = pnJid
-        } catch {}
+        } catch (error) {
+          console.log('LID mapping failed:', error.message)
+        }
       }
 
-      const senderNumber = sender.split('@')[0].split(':')[0]
-      let senderName = msg.pushName || senderNumber || 'Unknown contact'
+      const senderName = getSenderName(msg, utils, sender)
 
-      if (utils.contactNames?.get) {
-        const savedName =
-          utils.contactNames.get(sender) ||
-        utils.contactNames.get(senderNumber + '@s.whatsapp.net')
+      const caption =
+        'View Once Media\nSender: ' + senderName
 
-        if (savedName) senderName = savedName
-      }
-const caption = '🔐 *View Once*\nIsne bheji: ' + senderName;
+      await sendMediaToSelf(
+        sock,
+        utils,
+        found,
+        buffer,
+        caption
+      )
 
-      if (found.type === 'imageMessage') {
-        await utils.sendToSelf(sock, {
-          image: buffer,
-          caption
-        })
-      } else if (found.type === 'videoMessage') {
-        await utils.sendToSelf(sock, {
-          video: buffer,
-          caption
-        })
-      } else if (found.type === 'audioMessage') {
-        await utils.sendToSelf(sock, {
-          audio: buffer,
-          ptt: !!found.media.ptt
-        })
-
-        await utils.sendToSelf(sock, { text: caption })
-      }
-
-      console.log('✅ Auto VV Sent to Yourself')
+      console.log('Auto VV sent successfully.')
     } catch (error) {
-      console.log('❌ Auto VV Failed:', error.message)
+      console.log('Auto VV failed:', error.message)
     }
   },
 
@@ -156,25 +220,31 @@ const caption = '🔐 *View Once*\nIsne bheji: ' + senderName;
       const quoted = context?.quotedMessage
 
       if (!quoted) {
-        return sock.sendMessage(
+        await sock.sendMessage(
           utils.chat,
           {
-            text: 'Kisi View Once message par reply karke .vv bhejein.'
+            text: 'Reply to a View Once message with .vv'
           },
-          { quoted: msg }
+          {
+            quoted: msg
+          }
         )
+        return
       }
 
       const found = getViewOnceMedia(quoted)
 
       if (!found) {
-        return sock.sendMessage(
+        await sock.sendMessage(
           utils.chat,
           {
-            text: '❌ Ye View Once message nahi hai, ya media nahi mila.'
+            text: 'This is not a supported View Once media message.'
           },
-          { quoted: msg }
+          {
+            quoted: msg
+          }
         )
+        return
       }
 
       try {
@@ -185,30 +255,36 @@ const caption = '🔐 *View Once*\nIsne bheji: ' + senderName;
             participant: context.participant,
             fromMe: false
           },
-          message: {
-            [found.type]: found.media
-          }
+          message: quoted
         }
 
-        const buffer = await downloadVV(sock, dummyMsg, found)
+        const buffer = await downloadVV(
+          sock,
+          dummyMsg,
+          found
+        )
 
         if (found.type === 'imageMessage') {
           await sock.sendMessage(
             utils.chat,
             {
               image: buffer,
-              caption: '*FROM PROFESSOR 🚩*'
+              caption: 'FROM PROFESSOR'
             },
-            { quoted: msg }
+            {
+              quoted: msg
+            }
           )
         } else if (found.type === 'videoMessage') {
           await sock.sendMessage(
             utils.chat,
             {
               video: buffer,
-              caption: '*FROM PROFESSOR 🚩*'
+              caption: 'FROM PROFESSOR'
             },
-            { quoted: msg }
+            {
+              quoted: msg
+            }
           )
         } else if (found.type === 'audioMessage') {
           await sock.sendMessage(
@@ -217,18 +293,22 @@ const caption = '🔐 *View Once*\nIsne bheji: ' + senderName;
               audio: buffer,
               ptt: !!found.media.ptt
             },
-            { quoted: msg }
+            {
+              quoted: msg
+            }
           )
         }
       } catch (error) {
-        console.log('❌ VV COMMAND FAILED:', error)
+        console.log('VV command failed:', error)
 
         await sock.sendMessage(
           utils.chat,
           {
-            text: `❌ Failed: ${error.message}`
+            text: 'VV Failed: ' + error.message
           },
-          { quoted: msg }
+          {
+            quoted: msg
+          }
         )
       }
     },
@@ -239,8 +319,12 @@ const caption = '🔐 *View Once*\nIsne bheji: ' + senderName;
 
       await sock.sendMessage(
         utils.chat,
-        { text: '✅ Auto VV ON' },
-        { quoted: msg }
+        {
+          text: 'Auto VV is ON'
+        },
+        {
+          quoted: msg
+        }
       )
     },
 
@@ -250,8 +334,12 @@ const caption = '🔐 *View Once*\nIsne bheji: ' + senderName;
 
       await sock.sendMessage(
         utils.chat,
-        { text: '❌ Auto VV OFF' },
-        { quoted: msg }
+        {
+          text: 'Auto VV is OFF'
+        },
+        {
+          quoted: msg
+        }
       )
     }
   }
