@@ -873,7 +873,8 @@ if (connection === 'close') {
           settings,
           saveSettings,
           contactNames,
-          sendToSelf
+          sendToSelf,
+          getCachedMessage
         })
       } catch (error) {
         console.error('❌ VV PLUGIN EVENT ERROR:', error?.message || error)
@@ -927,7 +928,8 @@ if (connection === 'close') {
             settings,
             saveSettings,
             contactNames,
-            sendToSelf
+            sendToSelf,
+            getCachedMessage
           })
         } catch (error) {
           console.error('❌ VV PLUGIN COMMAND ERROR:', error)
