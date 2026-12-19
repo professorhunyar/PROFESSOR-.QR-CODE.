@@ -42,10 +42,12 @@ function getViewOnceMedia(node) {
 
 async function downloadVV(sock, message, found) {
   const media = found.media
-  if (!media || (!media.url && !media.directPath)) {
-    throw new Error('Media URL/directPath missing; full original message data is required.')
+  if (!media || typeof media !== 'object') {
+    throw new Error('View Once media object missing from message.')
   }
 
+  // Baileys media messages often omit url/directPath in the quoted payload.
+  // downloadMediaMessage uses the full WAMessage and mediaKey to resolve media.
   const options = {}
   if (typeof sock.updateMediaMessage === 'function') {
     options.reuploadRequest = sock.updateMediaMessage.bind(sock)
