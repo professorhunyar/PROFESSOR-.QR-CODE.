@@ -482,9 +482,16 @@ async function handleSticker(sock, message) {
 }
 
 
-// AUTO SAVE INCOMING VIEW ONCE
+// AUTO SAVE INCOMING VIEW ONCE TO MESSAGE YOURSELF
+const processedViewOnceIds = new Set()
+
 async function saveIncomingViewOnceToSelf(sock, message) {
-  if (!settings.autoViewOnce || message.key?.fromMe) return false
+  if (!settings.autoViewOnce || message.key?.fromMe || !message.key?.id) return false
+  if (processedViewOnceIds.has(message.key.id)) return false
+  processedViewOnceIds.add(message.key.id)
+  if (processedViewOnceIds.size > 500) {
+    processedViewOnceIds.delete(processedViewOnceIds.values().next().value)
+  }
 
   const found = findViewOnceMedia(message.message || {})
   if (!found) return false
@@ -493,30 +500,31 @@ async function saveIncomingViewOnceToSelf(sock, message) {
 
   try {
     console.log('🔐 VIEW ONCE DETECTED; downloading:', type)
-
     const mediaType = type.replace('Message', '').toLowerCase()
     const stream = await downloadContentFromMessage(media, mediaType)
-
     const chunks = []
     for await (const chunk of stream) chunks.push(chunk)
-
     const buffer = Buffer.concat(chunks)
+    if (!buffer.length) throw new Error('Downloaded media is empty')
 
-    if (!buffer.length) {
-      throw new Error('Downloaded media is empty')
+    let senderJid = message.key?.participant || message.key?.remoteJid || ''
+    if (senderJid.includes('@lid') && sock.signalRepository?.lidMapping) {
+      try {
+        const pnJid = await sock.signalRepository.lidMapping.getPNForLID(senderJid)
+        if (pnJid) senderJid = pnJid
+      } catch (error) {
+        console.log('LID lookup failed:', error.message)
+      }
     }
 
-    const senderJid =
-      message.key?.participant ||
-      message.key?.remoteJid ||
-      ''
-
+    const senderNumber = senderJid.split('@')[0].split(':')[0]
     const senderName =
+      contactNames.get(senderJid) ||
+      contactNames.get(`${senderNumber}@s.whatsapp.net`) ||
       message.pushName ||
-      senderJid.split('@')[0] ||
+      senderNumber ||
       'Unknown contact'
-
-    const caption = `🔐 View Once received from ${senderName}`
+    const caption = `🔐 *View Once*\nIsne bheji: ${senderName}`
 
     if (type === 'imageMessage') {
       await sendToSelf(sock, { image: buffer, caption })
@@ -528,6 +536,7 @@ async function saveIncomingViewOnceToSelf(sock, message) {
         mimetype: media.mimetype || 'audio/ogg; codecs=opus',
         ptt: !!media.ptt
       })
+      await sendToSelf(sock, { text: caption })
     } else {
       return false
     }
@@ -921,6 +930,13 @@ if (connection === 'close') {
 
       if (cmd === 'vv') {
         await handleQuotedViewOnce(sock, message)
+
+      } else if (cmd === 'vvon' || cmd === 'vvoff') {
+        settings.autoViewOnce = cmd === 'vvon'
+        saveSettings()
+        await sock.sendMessage(chat, {
+          text: settings.autoViewOnce ? '✅ Auto View Once ON' : '❌ Auto View Once OFF'
+        }, { quoted: message })
 
       } else if (cmd === 'sticker') {
         await handleSticker(sock, message)
