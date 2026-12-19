@@ -1,5 +1,20 @@
 import { downloadMediaMessage } from '@qadeer-xtech/stablebail'
-import { unwrapMessage } from '../index.js'
+function unwrapMessage(message) {
+  let current = message || {}
+
+  while (true) {
+    const next =
+      current.ephemeralMessage?.message ||
+      current.viewOnceMessage?.message ||
+      current.viewOnceMessageV2?.message ||
+      current.viewOnceMessageV2Extension?.message
+
+    if (!next) break
+    current = next
+  }
+
+  return current
+}
 
 const processedVV = new Set()
 
