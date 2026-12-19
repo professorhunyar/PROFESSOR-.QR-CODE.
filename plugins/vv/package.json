@@ -1,0 +1,9 @@
+{
+  "name": "professor-vv-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@qadeer-xtech/stablebail": "1.6.0"
+  }
+}
