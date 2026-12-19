@@ -4,7 +4,7 @@ import makeWASocket, {
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
   Browsers
-} from '@qadeer-xtech/stablebail'
+} from '@whiskeysockets/baileys'
 import pino from 'pino'
 import fs from 'node:fs'
 import path from 'node:path'
