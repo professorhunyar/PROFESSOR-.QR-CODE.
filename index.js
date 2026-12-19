@@ -808,6 +808,26 @@ if (connection === 'close') {
 }
       })
 
+  // Some Baileys versions deliver a message shell first and attach the
+  // decrypted message body in a later messages.update event. Keep the cache
+  // hydrated so quoted-message commands can use the complete WAMessage.
+  sock.ev.on('messages.update', updates => {
+    for (const entry of updates || []) {
+      const key = entry?.key
+      const body = entry?.update?.message
+      if (!key?.id || !body) continue
+
+      const cached = getCachedMessage(key)
+      const hydrated = {
+        ...(cached || {}),
+        key: { ...(cached?.key || {}), ...key },
+        message: body
+      }
+      cacheMessage(hydrated)
+      console.log('✅ MESSAGE BODY HYDRATED FROM UPDATE:', key.id)
+    }
+  })
+
   // INCOMING MESSAGE EVENTS
   sock.ev.on('messages.upsert', async ({ messages = [], type }) => {
     console.log('📩 MESSAGES UPSERT:', type, messages.length)
