@@ -1,4 +1,4 @@
-import { downloadMediaMessage } from '@qadeer-xtech/stablebail'
+import { downloadMediaMessage } from '@whiskeysockets/baileys'
 
 function unwrapMessage(message) {
   let current = message || {}
