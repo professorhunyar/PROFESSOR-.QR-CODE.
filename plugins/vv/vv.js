@@ -111,7 +111,7 @@ export default {
       if (utils.contactNames?.get) {
         const savedName =
           utils.contactNames.get(sender) ||
-          utils.contactNames.get(`${senderNumber}@s.whatsapp.net`)
+          utils.contactNames.get(`$DIL1@s.whatsapp.net`)
 
         if (savedName) senderName = savedName
       }
