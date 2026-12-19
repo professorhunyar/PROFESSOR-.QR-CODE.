@@ -92,6 +92,8 @@ const logger = pino({ level: process.env.LOG_LEVEL || 'silent' })
 
 let onlineHeartbeat = null
 let presenceHeartbeat = null
+let reconnectTimer = null
+let reconnecting = false
 
 function unwrapMessage(message) {
   let current = message
@@ -785,13 +787,24 @@ if (connection === 'close') {
     return
   }
 
-  console.log('🔄 Reconnecting in 5 seconds...')
+  // Avoid overlapping sockets after repeated stream-conflict/decryption failures.
+  if (reconnectTimer || reconnecting) {
+    console.log('⏳ Reconnect already scheduled; skipping duplicate request.')
+    return
+  }
 
-  setTimeout(() => {
-    connect().catch(error => {
+  console.log('🔄 Reconnecting in 10 seconds...')
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null
+    reconnecting = true
+    try {
+      await connect()
+    } catch (error) {
       console.error('Reconnect failed:', error)
-    })
-  }, 5000)
+    } finally {
+      reconnecting = false
+    }
+  }, 10000)
 }
       })
 
