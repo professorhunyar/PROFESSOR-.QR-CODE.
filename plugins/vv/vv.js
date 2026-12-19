@@ -115,8 +115,7 @@ export default {
 
         if (savedName) senderName = savedName
       }
-
-      const caption = `🔐 *View Once*\nIsne bheji: ${senderName}`
+const caption = '🔐 *View Once*\nIsne bheji: ' + senderName;
 
       if (found.type === 'imageMessage') {
         await utils.sendToSelf(sock, {
