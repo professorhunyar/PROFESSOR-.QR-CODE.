@@ -1,9 +1,10 @@
+
 {
   "name": "shaheen-mini-whatsapp-bot",
   "version": "1.7.0",
   "private": true,
   "type": "module",
-  "description": "Shaheen WhatsApp Bot with browser pairing login, status saver, anti-delete and View Once features.",
+  "description": "Shaheen WhatsApp Bot",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
@@ -14,6 +15,7 @@
   },
   "dependencies": {
     "@whiskeysockets/baileys": "7.0.2",
+    "@cacheable/node-cache": "^1.4.0",
     "pino": "9.6.0",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "0.12.0"
