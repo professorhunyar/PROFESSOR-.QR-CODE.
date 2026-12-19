@@ -95,7 +95,15 @@ export default {
         return sock.sendMessage(utils.chat, { text: '❌ Ye View Once message nahi hai, ya media nahi mila.' }, { quoted: msg })
       }
       try {
-        const dummyMsg = { key: msg.key, message: quoted }
+    const dummyMsg = {
+  key: {
+    remoteJid: context.remoteJid || utils.chat,
+    id: context.stanzaId,
+    participant: context.participant,
+    fromMe: false
+  },
+  message: quoted
+}
         const buffer = await downloadMediaMessage(
           dummyMsg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage }
         )
